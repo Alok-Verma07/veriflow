@@ -1,0 +1,23 @@
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Veriflow Backend & Distributed Worker",
+  "main": "src/worker.js",
+  "scripts": {
+    "worker": "node src/worker.js",
+    "test": "vitest run"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "bullmq": "^6.7.10",
+    "dotenv": "^18.0.10",
+    "ioredis": "^6.1.0",
+    "mongoose": "^9.13.1"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
