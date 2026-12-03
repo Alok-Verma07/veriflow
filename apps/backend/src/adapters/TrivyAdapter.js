@@ -25,6 +25,12 @@ export class TrivyAdapter {
     });
 
     if (code !== 0) throw new TransientAdapterError(`trivy exit ${code}: ${stderr.slice(0, 500)}`);
-    return normalizeTrivy(JSON.parse(stdout));
+    let raw;
+try {
+  raw = JSON.parse(stdout);
+} catch {
+  throw new PermanentAdapterError('Trivy returned invalid JSON');
+}
+return normalizeTrivy(raw);
   }
 }
