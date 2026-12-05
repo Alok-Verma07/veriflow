@@ -1,0 +1,16 @@
+{
+  "name": "assurance-orchestrator",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w @ao/backend",
+    "test:api": "npm run test:api -w @ao/backend"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
