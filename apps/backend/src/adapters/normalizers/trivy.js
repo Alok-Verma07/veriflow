@@ -1,4 +1,5 @@
-import { Severity, createNormalizedFinding } from '../_shim.js';
+import { Severity } from '../../../../../packages/shared/src/constants.js';
+import { createNormalizedFinding } from '../../../../../packages/shared/src/adapter.contract.js';
 
 const SEV = {
   CRITICAL: Severity.CRITICAL, HIGH: Severity.HIGH, MEDIUM: Severity.MEDIUM,

@@ -1,4 +1,4 @@
-import { AdapterType } from './_shim.js';
+import { AdapterType } from '../../../../packages/shared/src/constants.js';
 import { PlaywrightAdapter } from './PlaywrightAdapter.js';
 import { TrivyAdapter } from './TrivyAdapter.js';
 import { PermanentAdapterError } from './errors.js';

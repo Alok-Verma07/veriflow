@@ -1,5 +1,6 @@
 import { chromium } from 'playwright';
-import { Severity, createNormalizedFinding } from './_shim.js';
+import { Severity } from '../../../../packages/shared/src/constants.js';
+import { createNormalizedFinding } from '../../../../packages/shared/src/adapter.contract.js';
 import { TransientAdapterError, AdapterAbortedError, PermanentAdapterError } from './errors.js';
 
 export class PlaywrightAdapter {
