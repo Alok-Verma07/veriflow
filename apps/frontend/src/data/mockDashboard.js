@@ -1,0 +1,71 @@
+export const dashboardStats = [
+  {
+    id: 1,
+    title: "Total Projects",
+    value: "12",
+    description: "Registered projects",
+    change: "+2 this month",
+    type: "projects",
+  },
+  {
+    id: 2,
+    title: "Total Test Runs",
+    value: "148",
+    description: "Across all projects",
+    change: "+18 this week",
+    type: "runs",
+  },
+  {
+    id: 3,
+    title: "Successful Runs",
+    value: "126",
+    description: "Completed successfully",
+    change: "85.1% success rate",
+    type: "success",
+  },
+  {
+    id: 4,
+    title: "Open Findings",
+    value: "23",
+    description: "Require attention",
+    change: "5 high severity",
+    type: "findings",
+  },
+];
+export const recentRuns = [
+  {
+    id: "RUN-1048",
+    project: "E-Commerce API",
+    target: "api.shopdemo.com",
+    date: "Dec 04, 2026",
+    status: "Completed",
+  },
+  {
+    id: "RUN-1047",
+    project: "Authentication Service",
+    target: "auth.demo.io",
+    date: "Dec 03, 2026",
+    status: "Completed",
+  },
+  {
+    id: "RUN-1046",
+    project: "Payment Gateway",
+    target: "payments.demo.com",
+    date: "Dec 03, 2026",
+    status: "Failed",
+  },
+  {
+    id: "RUN-1045",
+    project: "E-Commerce API",
+    target: "api.shopdemo.com",
+    date: "Dec 02, 2026",
+    status: "Running",
+  },
+  {
+    id: "RUN-1044",
+    project: "User Management",
+    target: "users.demo.io",
+    date: "Dec 01, 2026",
+    status: "Completed",
+  },
+];
