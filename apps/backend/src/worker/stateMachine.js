@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { TestRun } from '../models/TestRun.model.js';
-import { RunStatus } from '../../../../packages/shared/src/constants.js';
+import { ErrorCode, RunStatus } from '../../../../packages/shared/src/constants.js';
 
 /**
  * Atomically claims a QUEUED run, generates a fresh UUID fencing token,
@@ -85,7 +85,7 @@ export async function failRun(runId, attemptToken, errorMessage) {
     {
       $set: {
         status: RunStatus.FAILED,
-        error: errorMessage ? { code: 'WORKER_ERROR', message: String(errorMessage) } : null,
+        error: errorMessage ? { code: ErrorCode.PERMANENT_ERROR, message: String(errorMessage) } : null,
         attemptToken: null,
         finishedAt: new Date(),
       },
@@ -108,7 +108,7 @@ export async function requeueForRetry(runId, attemptToken, errorMessage) {
     {
       $set: {
         status: RunStatus.QUEUED,
-        error: errorMessage ? { code: 'WORKER_ERROR', message: String(errorMessage) } : null,
+        error: errorMessage ? { code: ErrorCode.TRANSIENT_ERROR, message: String(errorMessage) } : null,
         attemptToken: null,
         workerId: null,
         heartbeatAt: null,

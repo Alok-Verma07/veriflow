@@ -24,6 +24,9 @@
       - MONGO_URI=${MONGO_URI:-mongodb://mongodb:27017/veriflow}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379}
       - PORT=4000
+      # Required: the API refuses to start in production without it (set it in a root .env file)
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env before running docker compose}
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:5173}
     depends_on:
       - mongodb
       - redis
@@ -52,7 +55,8 @@
     ports:
       - "5173:5173"
     environment:
-      - VITE_API_URL=http://localhost:4000
+      # Vite proxies /api to this address; inside Docker the API is reached by service name
+      - API_PROXY_TARGET=http://backend-api:4000
     depends_on:
       - backend-api
 

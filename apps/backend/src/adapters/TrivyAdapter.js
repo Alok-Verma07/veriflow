@@ -6,9 +6,12 @@ export class TrivyAdapter {
   async execute({ config, signal }) {
     const scanTarget = config?.scanTarget;
     if (!scanTarget) throw new PermanentAdapterError('config.scanTarget is required');
+    if (typeof scanTarget !== 'string' || scanTarget.startsWith('-')) {
+      throw new PermanentAdapterError('config.scanTarget must be an image reference, not a CLI flag');
+    }
 
     const sig = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
-    const child = spawn('trivy', ['image', '--format', 'json', '--quiet', scanTarget], { signal: sig });
+    const child = spawn('trivy', ['image', '--format', 'json', '--quiet', '--', scanTarget], { signal: sig });
 
     let stdout = '';
     let stderr = '';
