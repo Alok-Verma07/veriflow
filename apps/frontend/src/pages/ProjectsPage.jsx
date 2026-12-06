@@ -1,507 +1,328 @@
-import { useState } from "react";
+﻿import { useCallback, useEffect, useState } from "react";
 import {
   Plus,
   Search,
-  SlidersHorizontal,
   X,
-  ChevronDown,
   ExternalLink,
-  Globe2,
-  CalendarDays,
-  Layers3,
   Fingerprint,
-  Pencil,
-  ShieldCheck,
+  Trash2,
+  Globe,
+  FolderKanban,
 } from "lucide-react";
-
-import StatCard from "../components/StatCard";
 import ProjectTable from "../components/ProjectTable";
-
-import {
-  projectStats as initialStats,
-  projects as initialProjects,
-} from "../data/mockProjects";
+import { api } from "../lib/api";
 
 function ProjectsPage() {
-  const [projects, setProjects] = useState(initialProjects);
-
-  const [searchTerm, setSearchTerm] = useState("");
-  const [showModal, setShowModal] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
-
-  const [statusFilter, setStatusFilter] = useState("All");
-  const [environmentFilter, setEnvironmentFilter] = useState("All");
-
-  const [modalMode, setModalMode] = useState("add");
-  const [selectedProject, setSelectedProject] = useState(null);
-
-  const [showDetails, setShowDetails] = useState(false);
-  const [projectToDelete, setProjectToDelete] = useState(null);
-
-  const [formData, setFormData] = useState({
-    name: "",
-    target: "",
-    environment: "Development",
-  });
-
+  const [projects, setProjects] = useState([]);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Dynamic Statistics
-  const activeCount = projects.filter(
-    (project) => project.status === "Active",
-  ).length;
+  // Create Project Modal
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [targetLabel, setTargetLabel] = useState("Production Web");
+  const [targetUrl, setTargetUrl] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const inactiveCount = projects.filter(
-    (project) => project.status === "Inactive",
-  ).length;
+  // Project Details & Target Manager Modal
+  const [selectedProject, setSelectedProject] = useState(null);
+  const [newTargetLabel, setNewTargetLabel] = useState("");
+  const [newTargetUrl, setNewTargetUrl] = useState("");
+  const [addingTarget, setAddingTarget] = useState(false);
+  const [detailError, setDetailError] = useState("");
 
-  const dynamicStats = initialStats.map((stat) => {
-    if (stat.type === "projects") {
-      return { ...stat, value: projects.length };
-    }
+  // Delete Confirmation
+  const [projectToDelete, setProjectToDelete] = useState(null);
 
-    if (stat.type === "runs") {
-      return { ...stat, value: activeCount };
-    }
-
-    if (stat.type === "inactive") {
-      return { ...stat, value: inactiveCount };
-    }
-
-    return stat;
-  });
-
-  // Search and Filters
-  const filteredProjects = projects.filter((project) => {
-    const search = searchTerm.toLowerCase().trim();
-
-    const matchesSearch =
-      project.name.toLowerCase().includes(search) ||
-      project.id.toLowerCase().includes(search) ||
-      project.target.toLowerCase().includes(search);
-
-    const matchesStatus =
-      statusFilter === "All" || project.status === statusFilter;
-
-    const matchesEnvironment =
-      environmentFilter === "All" || project.environment === environmentFilter;
-
-    return matchesSearch && matchesStatus && matchesEnvironment;
-  });
-
-  // Form Input
-  function handleChange(e) {
-    const { name, value } = e.target;
-
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-  }
-
-  // Open Add Modal
-  function openAddModal() {
-    setModalMode("add");
-    setSelectedProject(null);
-
-    setFormData({
-      name: "",
-      target: "",
-      environment: "Development",
-    });
-
-    setError("");
-    setShowModal(true);
-  }
-
-  // Open Edit Modal
-  function openEditModal(project) {
-    setModalMode("edit");
-    setSelectedProject(project);
-
-    setFormData({
-      name: project.name,
-      target: project.target,
-      environment: project.environment,
-    });
-
-    setError("");
-    setShowModal(true);
-  }
-
-  // Create or Update Project
-  function handleSubmit(e) {
-    e.preventDefault();
-
-    const projectName = formData.name.trim();
-    const targetUrl = formData.target.trim();
-
-    if (!projectName || !targetUrl) {
-      setError("Please fill in all required fields.");
-      return;
-    }
-
+  const loadProjects = useCallback(async () => {
     try {
-      const parsedUrl = new URL(targetUrl);
-
-      if (!["http:", "https:"].includes(parsedUrl.protocol)) {
-        setError("Please enter a valid HTTP or HTTPS URL.");
-        return;
-      }
-    } catch {
-      setError("Please enter a valid URL, including https://.");
-      return;
-    }
-
-    if (modalMode === "add") {
-      const nextNumber =
-        Math.max(
-          0,
-          ...projects.map(
-            (project) => Number(project.id.replace("PRJ-", "")) || 0,
-          ),
-        ) + 1;
-
-      const newProject = {
-        id: `PRJ-${String(nextNumber).padStart(3, "0")}`,
-        name: projectName,
-        target: targetUrl,
-        environment: formData.environment,
-        lastScan: "Never",
-        status: "Active",
-      };
-
-      setProjects((prev) => [newProject, ...prev]);
-    } else {
-      setProjects((prev) =>
-        prev.map((project) =>
-          project.id === selectedProject.id
-            ? {
-                ...project,
-                name: projectName,
-                target: targetUrl,
-                environment: formData.environment,
-              }
-            : project,
-        ),
+      const res = await api.listProjects();
+      const rawProjects = res.projects || [];
+      // Enrich with first target URL for the table display
+      const enriched = await Promise.all(
+        rawProjects.map(async (p) => {
+          try {
+            const detail = await api.getProject(p.id);
+            const targets = detail.project?.targets || [];
+            return {
+              ...p,
+              targets,
+              target: targets[0]?.url || "No target configured",
+              environment: "Production",
+              lastScan: new Date(p.updatedAt || p.createdAt).toLocaleDateString("en-IN"),
+              status: "Active",
+            };
+          } catch {
+            return {
+              ...p,
+              targets: [],
+              target: "—",
+              environment: "Production",
+              lastScan: "—",
+              status: "Active",
+            };
+          }
+        }),
       );
+      setProjects(enriched);
+    } catch (err) {
+      setError(err.message || "Failed to load projects");
+    } finally {
+      setLoading(false);
     }
+  }, []);
 
-    closeModal();
-  }
+  useEffect(() => {
+    loadProjects();
+  }, [loadProjects]);
 
-  // Close Form Modal
-  function closeModal() {
-    setShowModal(false);
+  async function handleCreateProject(event) {
+    event.preventDefault();
+    if (!name.trim()) return;
+
+    setSaving(true);
     setError("");
-    setSelectedProject(null);
+    try {
+      const created = await api.createProject({
+        name: name.trim(),
+        description: description.trim(),
+      });
+      if (targetUrl.trim()) {
+        await api.addTarget(created.project.id, {
+          label: targetLabel.trim() || "Primary Target",
+          url: targetUrl.trim(),
+        });
+      }
+      setShowCreateModal(false);
+      setName("");
+      setDescription("");
+      setTargetLabel("Production Web");
+      setTargetUrl("");
+      await loadProjects();
+    } catch (err) {
+      setError(err.message || "Failed to create project");
+    } finally {
+      setSaving(false);
+    }
   }
 
-  // View Project Details
-  function handleView(project) {
-    setSelectedProject(project);
-    setShowDetails(true);
+  async function openDetails(project) {
+    setDetailError("");
+    setNewTargetLabel("");
+    setNewTargetUrl("");
+    try {
+      const res = await api.getProject(project.id);
+      setSelectedProject({
+        ...project,
+        ...res.project,
+        targets: res.project.targets || [],
+      });
+    } catch {
+      setSelectedProject(project);
+    }
   }
 
-  // Activate / Deactivate
-  function handleToggleStatus(project) {
-    setProjects((prev) =>
-      prev.map((item) =>
-        item.id === project.id
-          ? {
-              ...item,
-              status: item.status === "Active" ? "Inactive" : "Active",
-            }
-          : item,
-      ),
-    );
+  async function handleAddTarget(event) {
+    event.preventDefault();
+    if (!selectedProject || !newTargetUrl.trim()) return;
+
+    setAddingTarget(true);
+    setDetailError("");
+    try {
+      await api.addTarget(selectedProject.id, {
+        label: newTargetLabel.trim() || "Web Target",
+        url: newTargetUrl.trim(),
+      });
+      setNewTargetLabel("");
+      setNewTargetUrl("");
+      const updated = await api.getProject(selectedProject.id);
+      setSelectedProject((prev) => ({
+        ...prev,
+        ...updated.project,
+        targets: updated.project.targets || [],
+      }));
+      await loadProjects();
+    } catch (err) {
+      setDetailError(err.message || "Failed to add target (check URL / SSRF policy)");
+    } finally {
+      setAddingTarget(false);
+    }
   }
 
-  // Delete Project
-  function handleDelete() {
+  async function handleRemoveTarget(targetId) {
+    if (!selectedProject) return;
+    setDetailError("");
+    try {
+      await api.deleteTarget(selectedProject.id, targetId);
+      const updated = await api.getProject(selectedProject.id);
+      setSelectedProject((prev) => ({
+        ...prev,
+        ...updated.project,
+        targets: updated.project.targets || [],
+      }));
+      await loadProjects();
+    } catch (err) {
+      setDetailError(err.message || "Failed to delete target");
+    }
+  }
+
+  async function handleDeleteProject() {
     if (!projectToDelete) return;
-
-    setProjects((prev) =>
-      prev.filter((project) => project.id !== projectToDelete.id),
-    );
-
-    setProjectToDelete(null);
+    try {
+      await api.deleteProject(projectToDelete.id);
+      setProjectToDelete(null);
+      await loadProjects();
+    } catch (err) {
+      setError(err.message || "Failed to delete project");
+      setProjectToDelete(null);
+    }
   }
 
-  // Reset Filters
-  function resetFilters() {
-    setStatusFilter("All");
-    setEnvironmentFilter("All");
-  }
-
-  const hasActiveFilters =
-    statusFilter !== "All" || environmentFilter !== "All";
+  const filteredProjects = projects.filter(
+    (p) =>
+      p.name.toLowerCase().includes(search.toLowerCase()) ||
+      p.target.toLowerCase().includes(search.toLowerCase()) ||
+      p.id.toLowerCase().includes(search.toLowerCase()),
+  );
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] space-y-10 p-6 md:p-8 lg:p-10">
-      {/* Page Heading */}
-      <section className="flex flex-wrap items-center justify-between gap-5">
-        <div className="space-y-2">
-          <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Projects
-          </h2>
-
-          <p className="text-sm leading-6 text-slate-500">
-            Manage and monitor your registered applications.
+    <div className="mx-auto w-full max-w-[1440px] space-y-8 p-6 md:p-8 lg:p-10">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Projects</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Register applications and manage SSRF-validated scan targets.
           </p>
         </div>
 
         <button
-          onClick={openAddModal}
-          className="flex h-10 items-center gap-2 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white transition-colors hover:bg-indigo-700"
+          onClick={() => {
+            setError("");
+            setShowCreateModal(true);
+          }}
+          className="flex h-10 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-700"
         >
           <Plus size={17} />
-          Add Project
+          New Project
         </button>
-      </section>
+      </div>
 
-      {/* Statistics */}
-      <section>
-        <div className="mb-5">
-          <h3 className="text-base font-semibold text-slate-800">
-            Project Overview
-          </h3>
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
         </div>
+      )}
 
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          {dynamicStats.map((stat) => (
-            <StatCard key={stat.id} stat={stat} />
-          ))}
-        </div>
-      </section>
-
-      {/* Search and Filters */}
-      <section className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-4">
         <div className="relative w-full max-w-sm">
-          <Search
-            size={17}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-          />
-
+          <Search size={17} className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search projects..."
-            className="h-10 w-full rounded-md border border-slate-200 bg-white pl-10 pr-4 text-sm outline-none transition-colors placeholder:text-slate-400 focus:border-indigo-400"
+            placeholder="Search projects or URLs..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
           />
         </div>
+      </div>
 
-        <div className="relative">
-          <button
-            onClick={() => setShowFilters((prev) => !prev)}
-            className={`flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium transition-colors ${
-              hasActiveFilters
-                ? "border-indigo-200 bg-indigo-50 text-indigo-700"
-                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            <SlidersHorizontal size={16} />
-            Filters
-            <ChevronDown size={15} />
-          </button>
-
-          {showFilters && (
-            <div className="absolute right-0 top-12 z-20 w-64 rounded-lg border border-slate-200 bg-white p-5 shadow-lg">
-              <div className="mb-4 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-slate-800">
-                  Filter Projects
-                </h3>
-
-                <button
-                  onClick={() => setShowFilters(false)}
-                  className="text-slate-400 hover:text-slate-700"
-                  aria-label="Close filters"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="mb-4 space-y-2">
-                <label className="text-xs font-medium text-slate-600">
-                  Status
-                </label>
-
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm outline-none focus:border-indigo-400"
-                >
-                  <option value="All">All Statuses</option>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
-              </div>
-
-              <div className="mb-5 space-y-2">
-                <label className="text-xs font-medium text-slate-600">
-                  Environment
-                </label>
-
-                <select
-                  value={environmentFilter}
-                  onChange={(e) => setEnvironmentFilter(e.target.value)}
-                  className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm outline-none focus:border-indigo-400"
-                >
-                  <option value="All">All Environments</option>
-                  <option value="Development">Development</option>
-                  <option value="Staging">Staging</option>
-                  <option value="Production">Production</option>
-                </select>
-              </div>
-
-              <button
-                onClick={resetFilters}
-                className="w-full rounded-md border border-slate-200 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-              >
-                Reset Filters
-              </button>
-            </div>
-          )}
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          Loading projects from MongoDB...
         </div>
-      </section>
-
-      {/* Project Table */}
-      <section>
+      ) : (
         <ProjectTable
           projects={filteredProjects}
-          onView={handleView}
-          onEdit={openEditModal}
-          onToggleStatus={handleToggleStatus}
-          onDelete={setProjectToDelete}
+          onView={openDetails}
+          onEdit={openDetails}
+          onToggleStatus={openDetails}
+          onDelete={(project) => setProjectToDelete(project)}
         />
+      )}
 
-        {filteredProjects.length === 0 && (
-          <p className="mt-4 text-center text-sm text-slate-500">
-            No projects match your search or filters.
-          </p>
-        )}
-      </section>
-
-      {/* Add / Edit Modal */}
-      {showModal && (
+      {/* Create Project Modal */}
+      {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
-              <div>
-                <h3 className="text-lg font-semibold text-slate-900">
-                  {modalMode === "add" ? "Add New Project" : "Edit Project"}
-                </h3>
-
-                <p className="mt-1 text-sm text-slate-500">
-                  {modalMode === "add"
-                    ? "Register an application for security testing."
-                    : "Update your project information."}
-                </p>
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-5">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                  <FolderKanban size={18} />
+                </div>
+                <h3 className="text-lg font-semibold text-slate-900">Register New Project</h3>
               </div>
-
               <button
-                onClick={closeModal}
-                className="rounded-md p-2 text-slate-400 hover:bg-slate-100"
-                aria-label="Close modal"
+                onClick={() => setShowCreateModal(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 <X size={19} />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-5 p-6">
-              <div className="space-y-2">
-                <label
-                  htmlFor="projectName"
-                  className="text-sm font-medium text-slate-700"
-                >
-                  Project Name <span className="text-red-500">*</span>
-                </label>
-
+            <form onSubmit={handleCreateProject} className="space-y-4 p-6">
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-slate-700">Project Name</label>
                 <input
-                  id="projectName"
-                  name="name"
                   type="text"
-                  value={formData.name}
-                  onChange={handleChange}
-                  placeholder="e.g. E-Commerce API"
                   required
-                  className="h-10 w-full rounded-md border border-slate-200 px-3 text-sm outline-none focus:border-indigo-400"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g., Customer Portal Web App"
+                  className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-indigo-500"
                 />
               </div>
 
-              <div className="space-y-2">
-                <label
-                  htmlFor="projectTarget"
-                  className="text-sm font-medium text-slate-700"
-                >
-                  Target URL <span className="text-red-500">*</span>
-                </label>
-
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-slate-700">Description</label>
                 <input
-                  id="projectTarget"
-                  name="target"
-                  type="url"
-                  value={formData.target}
-                  onChange={handleChange}
-                  placeholder="https://example.com"
-                  required
-                  className="h-10 w-full rounded-md border border-slate-200 px-3 text-sm outline-none focus:border-indigo-400"
+                  type="text"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Optional scope description"
+                  className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-indigo-500"
                 />
-
-                <p className="text-xs text-slate-400">
-                  Enter an application URL you are authorized to test.
-                </p>
               </div>
 
-              <div className="space-y-2">
-                <label
-                  htmlFor="projectEnvironment"
-                  className="text-sm font-medium text-slate-700"
-                >
-                  Environment
-                </label>
-
-                <select
-                  id="projectEnvironment"
-                  name="environment"
-                  value={formData.environment}
-                  onChange={handleChange}
-                  className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm outline-none focus:border-indigo-400"
-                >
-                  <option value="Development">Development</option>
-                  <option value="Staging">Staging</option>
-                  <option value="Production">Production</option>
-                </select>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-slate-700">Target Label</label>
+                  <input
+                    type="text"
+                    value={targetLabel}
+                    onChange={(e) => setTargetLabel(e.target.value)}
+                    placeholder="Production"
+                    className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-sm font-medium text-slate-700">Initial Target URL</label>
+                  <input
+                    type="url"
+                    required
+                    value={targetUrl}
+                    onChange={(e) => setTargetUrl(e.target.value)}
+                    placeholder="https://example.com"
+                    className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-indigo-500"
+                  />
+                </div>
               </div>
 
-              {error && (
-                <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
-                  {error}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-3 border-t border-slate-100 pt-5">
+              <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
                 <button
                   type="button"
-                  onClick={closeModal}
-                  className="h-10 rounded-md border border-slate-200 px-4 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                  onClick={() => setShowCreateModal(false)}
+                  className="h-10 rounded-lg border border-slate-200 px-4 text-sm font-medium text-slate-600 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
-
                 <button
                   type="submit"
-                  className="flex h-10 items-center gap-2 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700"
+                  disabled={saving}
+                  className="h-10 rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
                 >
-                  {modalMode === "add" ? (
-                    <>
-                      <Plus size={16} />
-                      Create Project
-                    </>
-                  ) : (
-                    "Save Changes"
-                  )}
+                  {saving ? "Creating..." : "Create Project"}
                 </button>
               </div>
             </form>
@@ -509,173 +330,124 @@ function ProjectsPage() {
         </div>
       )}
 
-      {/* View Details Modal */}
-      {showDetails && selectedProject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-2xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
-            {/* Modal Header */}
-            <div className="flex items-start justify-between border-b border-slate-100 px-7 py-6">
-              <div className="flex items-start gap-4">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-                  <ShieldCheck size={25} strokeWidth={1.8} />
-                </div>
-
-                <div>
-                  <h3 className="text-xl font-semibold tracking-tight text-slate-900">
-                    {selectedProject.name}
-                  </h3>
-
-                  <div className="mt-2 flex items-center gap-2">
-                    <span className="text-xs font-medium text-slate-400">
-                      {selectedProject.id}
-                    </span>
-
-                    <span className="h-1 w-1 rounded-full bg-slate-300" />
-
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                        selectedProject.status === "Active"
-                          ? "border-green-200 bg-green-50 text-green-700"
-                          : "border-slate-200 bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {selectedProject.status}
-                    </span>
-                  </div>
-                </div>
+      {/* Project Details & Target Manager Modal */}
+      {selectedProject && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-7 py-5">
+              <div>
+                <h3 className="text-lg font-semibold text-slate-900">{selectedProject.name}</h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {selectedProject.description || "Registered project in Veriflow"}
+                </p>
               </div>
-
               <button
-                onClick={() => setShowDetails(false)}
-                className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
-                aria-label="Close details"
+                onClick={() => setSelectedProject(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
-                <X size={20} />
+                <X size={19} />
               </button>
             </div>
 
-            {/* Modal Content */}
-            <div className="space-y-7 p-7">
-              {/* Overview */}
+            <div className="space-y-6 p-7">
               <section>
-                <h4 className="mb-4 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Project Overview
-                </h4>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {/* Environment Card */}
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-5">
-                    <div className="flex items-center gap-2 text-slate-400">
-                      <Layers3 size={17} />
-                      <span className="text-xs font-medium">Environment</span>
-                    </div>
-
-                    <p className="mt-3 text-lg font-semibold text-slate-800">
-                      {selectedProject.environment}
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-500">
-                      Registered deployment environment
-                    </p>
-                  </div>
-
-                  {/* Last Scan Card */}
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-5">
-                    <div className="flex items-center gap-2 text-slate-400">
-                      <CalendarDays size={17} />
-                      <span className="text-xs font-medium">Last Scan</span>
-                    </div>
-
-                    <p className="mt-3 text-lg font-semibold text-slate-800">
-                      {selectedProject.lastScan}
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-500">
-                      Most recent recorded security scan
-                    </p>
-                  </div>
-                </div>
-              </section>
-
-              {/* Target Information */}
-              <section>
-                <h4 className="mb-4 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Target Information
-                </h4>
-
-                <div className="rounded-lg border border-slate-200 p-5">
-                  <div className="flex items-center gap-2 text-slate-400">
-                    <Globe2 size={17} />
-                    <span className="text-xs font-medium">Target URL</span>
-                  </div>
-
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <p className="break-all text-sm font-medium text-slate-800">
-                      {selectedProject.target}
-                    </p>
-
-                    <a
-                      href={selectedProject.target}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex shrink-0 items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
-                    >
-                      Visit Target
-                      <ExternalLink size={13} />
-                    </a>
-                  </div>
-                </div>
-              </section>
-
-              {/* Project Identification */}
-              <section>
-                <h4 className="mb-4 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <h4 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
                   Project Identification
                 </h4>
-
-                <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-5">
+                <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-4">
                   <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
                     <Fingerprint size={20} />
                   </div>
-
                   <div>
-                    <p className="text-xs text-slate-400">
-                      Unique Project Identifier
-                    </p>
-
-                    <p className="mt-1 text-sm font-semibold text-slate-800">
+                    <p className="text-xs text-slate-400">MongoDB ObjectId</p>
+                    <p className="mt-0.5 font-mono text-sm font-semibold text-slate-800">
                       {selectedProject.id}
                     </p>
                   </div>
                 </div>
               </section>
+
+              <section>
+                <h4 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Registered Targets ({selectedProject.targets?.length || 0})
+                </h4>
+
+                {detailError && (
+                  <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {detailError}
+                  </div>
+                )}
+
+                <div className="space-y-2.5">
+                  {(selectedProject.targets || []).map((t) => (
+                    <div
+                      key={t.id}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 p-3.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-700">{t.label || "Target"}</p>
+                        <p className="truncate text-sm text-slate-600">{t.url}</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <a
+                          href={t.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                        >
+                          Visit <ExternalLink size={12} />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTarget(t.id)}
+                          className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                          title="Remove target"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Add Target Form */}
+                <form onSubmit={handleAddTarget} className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+                  <input
+                    type="text"
+                    value={newTargetLabel}
+                    onChange={(e) => setNewTargetLabel(e.target.value)}
+                    placeholder="Label (e.g. Staging)"
+                    className="h-10 rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-indigo-500 sm:w-40"
+                  />
+                  <div className="relative flex-1">
+                    <Globe size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="url"
+                      required
+                      value={newTargetUrl}
+                      onChange={(e) => setNewTargetUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="h-10 w-full rounded-lg border border-slate-200 pr-3 pl-9 text-sm outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={addingTarget}
+                    className="h-10 rounded-lg bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+                  >
+                    {addingTarget ? "Adding..." : "Add Target"}
+                  </button>
+                </form>
+              </section>
             </div>
 
-            {/* Modal Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-7 py-5">
-              <p className="text-xs text-slate-400">
-                Project registered in Assurance Orchestrator
-              </p>
-
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setShowDetails(false)}
-                  className="h-10 rounded-md border border-slate-200 bg-white px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50"
-                >
-                  Close
-                </button>
-
-                <button
-                  onClick={() => {
-                    setShowDetails(false);
-                    openEditModal(selectedProject);
-                  }}
-                  className="flex h-10 items-center gap-2 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white transition-colors hover:bg-indigo-700"
-                >
-                  <Pencil size={15} />
-                  Edit Project
-                </button>
-              </div>
+            <div className="flex justify-end border-t border-slate-100 bg-slate-50/70 px-7 py-4">
+              <button
+                onClick={() => setSelectedProject(null)}
+                className="h-10 rounded-md border border-slate-200 bg-white px-4 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>
@@ -685,18 +457,11 @@ function ProjectsPage() {
       {projectToDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-            <h3 className="text-lg font-semibold text-slate-900">
-              Delete Project?
-            </h3>
-
+            <h3 className="text-lg font-semibold text-slate-900">Delete Project?</h3>
             <p className="mt-3 text-sm leading-6 text-slate-500">
               Are you sure you want to delete{" "}
-              <span className="font-semibold text-slate-800">
-                {projectToDelete.name}
-              </span>
-              ? This action cannot be undone.
+              <span className="font-semibold text-slate-800">{projectToDelete.name}</span>? All its targets and run history will be removed.
             </p>
-
             <div className="mt-6 flex justify-end gap-3">
               <button
                 onClick={() => setProjectToDelete(null)}
@@ -704,9 +469,8 @@ function ProjectsPage() {
               >
                 Cancel
               </button>
-
               <button
-                onClick={handleDelete}
+                onClick={handleDeleteProject}
                 className="h-10 rounded-md bg-red-600 px-4 text-sm font-medium text-white hover:bg-red-700"
               >
                 Delete Project

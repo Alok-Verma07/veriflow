@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useCallback, useEffect, useState } from "react";
 import {
   Plus,
   X,
@@ -10,94 +10,177 @@ import {
 
 import StatCard from "../components/StatCard";
 import RecentRuns from "../components/RecentRuns";
-
-import {
-  dashboardStats,
-  recentRuns as initialRecentRuns,
-} from "../data/mockDashboard";
-
-import { projects as initialProjects } from "../data/mockProjects";
+import { api } from "../lib/api";
 
 function DashboardPage({ onNavigate }) {
-  const [createdRunsCount, setCreatedRunsCount] = useState(0);
-  const [nextRunNumber, setNextRunNumber] = useState(1051);
-  const [showModal, setShowModal] = useState(false);
-  const [selectedProject, setSelectedProject] = useState("");
-  const [adapter, setAdapter] = useState("PLAYWRIGHT");
+  const [projects, setProjects] = useState([]);
+  const [projectTargets, setProjectTargets] = useState([]);
+  const [runs, setRuns] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const [runs, setRuns] = useState(initialRecentRuns);
+  const [showModal, setShowModal] = useState(false);
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [selectedTargetId, setSelectedTargetId] = useState("");
+  const [adapter, setAdapter] = useState("PLAYWRIGHT");
+  const [scanTarget, setScanTarget] = useState("alpine:3.15");
+  const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
-  const activeProjects = initialProjects.filter(
-    (project) => project.status === "Active",
-  );
-
-  const selectedProjectData = activeProjects.find(
-    (project) => project.id === selectedProject,
-  );
-  const dynamicDashboardStats = dashboardStats.map((stat) => {
-    if (stat.type === "runs") {
-      return {
-        ...stat,
-        value: Number(stat.value) + createdRunsCount,
-        change:
-          createdRunsCount > 0
-            ? `+${createdRunsCount} created this session`
-            : stat.change,
-      };
+  const loadDashboard = useCallback(async () => {
+    try {
+      const [projRes, runRes] = await Promise.all([
+        api.listProjects(),
+        api.listRuns({ limit: 50 }),
+      ]);
+      setProjects(projRes.projects || []);
+      setRuns(runRes.runs || []);
+    } catch (err) {
+      console.error("Dashboard load error:", err);
+    } finally {
+      setLoading(false);
     }
+  }, []);
 
-    return stat;
-  });
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
 
-  function handleCreateRun(event) {
+  useEffect(() => {
+    const hasActive = runs.some((r) => r.status === "QUEUED" || r.status === "RUNNING");
+    if (!hasActive) return;
+    const timer = setInterval(loadDashboard, 2000);
+    return () => clearInterval(timer);
+  }, [runs, loadDashboard]);
+
+  useEffect(() => {
+    if (!selectedProjectId) {
+      setProjectTargets([]);
+      setSelectedTargetId("");
+      return;
+    }
+    api
+      .getProject(selectedProjectId)
+      .then((res) => {
+        const targets = res.project?.targets || [];
+        setProjectTargets(targets);
+        setSelectedTargetId(targets[0]?.id || "");
+      })
+      .catch(() => {
+        setProjectTargets([]);
+        setSelectedTargetId("");
+      });
+  }, [selectedProjectId]);
+
+  const projectMap = new Map(projects.map((p) => [p.id, p.name]));
+
+  const succeededCount = runs.filter((r) => r.status === "SUCCEEDED").length;
+  const activeCount = runs.filter((r) => r.status === "QUEUED" || r.status === "RUNNING").length;
+  const failedCount = runs.filter((r) => r.status === "FAILED").length;
+  const totalTargetsCount = projects.reduce((acc, p) => acc + (p.targetCount || 0), 0);
+
+  const stats = [
+    {
+      id: "stat-projects",
+      type: "projects",
+      title: "Total Projects",
+      value: projects.length,
+      description: "Registered security workspaces",
+      change: `${totalTargetsCount} registered targets`,
+    },
+    {
+      id: "stat-runs",
+      type: "runs",
+      title: "Total Test Runs",
+      value: runs.length,
+      description: "Playwright & Trivy executions",
+      change: activeCount > 0 ? `${activeCount} currently running` : "All workers idle",
+    },
+    {
+      id: "stat-succeeded",
+      type: "success",
+      title: "Succeeded Runs",
+      value: succeededCount,
+      description: "Completed without execution error",
+      change: runs.length ? `${Math.round((succeededCount / runs.length) * 100)}% pass rate` : "No runs yet",
+    },
+    {
+      id: "stat-failed",
+      type: "findings",
+      title: "Failed Runs",
+      value: failedCount,
+      description: "Runs needing inspection",
+      change: failedCount > 0 ? "Check Test Runs for details" : "Zero execution errors",
+    },
+  ];
+
+  const recentRunsFormatted = runs.slice(0, 5).map((r) => ({
+    id: r.id,
+    project: projectMap.get(r.projectId) || r.projectId,
+    target: r.targetUrl,
+    date: new Intl.DateTimeFormat("en-IN", {
+      month: "short",
+      day: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(r.createdAt || Date.now())),
+    status:
+      r.status === "SUCCEEDED"
+        ? "Completed"
+        : r.status === "RUNNING"
+          ? "Running"
+          : r.status === "FAILED"
+            ? "Failed"
+            : "Queued",
+  }));
+
+  async function handleCreateRun(event) {
     event.preventDefault();
+    if (!selectedProjectId || !selectedTargetId) return;
 
-    if (!selectedProjectData) return;
+    setSubmitting(true);
+    setModalError("");
+    try {
+      const res = await api.createRun({
+        projectId: selectedProjectId,
+        targetId: selectedTargetId,
+        adapterType: adapter,
+        config: adapter === "TRIVY" ? { scanTarget: scanTarget.trim() } : {},
+      });
 
-    const newRun = {
-      id: `RUN-${nextRunNumber}`,
-      project: selectedProjectData.name,
-      target: selectedProjectData.target,
-      date: new Intl.DateTimeFormat("en-US", {
-        month: "short",
-        day: "2-digit",
-        year: "numeric",
-      }).format(new Date()),
-      status: "Queued",
-    };
-    setNextRunNumber((previous) => previous + 1);
-    setCreatedRunsCount((previous) => previous + 1);
+      setShowModal(false);
+      setSelectedProjectId("");
+      setSelectedTargetId("");
+      setAdapter("PLAYWRIGHT");
+      await loadDashboard();
 
-    setRuns((previousRuns) => [newRun, ...previousRuns].slice(0, 5));
-
-    setShowModal(false);
-    setSelectedProject("");
-    setAdapter("PLAYWRIGHT");
-
-    setSuccessMessage(`${newRun.id} has been added to your test runs.`);
-
-    setTimeout(() => {
-      setSuccessMessage("");
-    }, 3500);
+      setSuccessMessage(`Run ${res.run.id} dispatched to BullMQ worker (${res.run.status}).`);
+      setTimeout(() => setSuccessMessage(""), 4500);
+    } catch (err) {
+      setModalError(err.message || "Failed to enqueue test run");
+    } finally {
+      setSubmitting(false);
+    }
   }
+
+  const selectedTargetObj = projectTargets.find((t) => t.id === selectedTargetId);
 
   return (
     <div className="mx-auto w-full max-w-[1440px] p-6 md:p-8 lg:p-10">
-      {/* Page Heading */}
       <section className="mb-10 flex flex-wrap items-center justify-between gap-5">
         <div className="space-y-2">
-          <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Overview
-          </h2>
-
+          <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Overview</h2>
           <p className="text-sm leading-6 text-slate-500">
-            Monitor your application security and testing activity.
+            Live distributed security testing overview from MongoDB & Redis BullMQ.
           </p>
         </div>
 
         <button
-          onClick={() => setShowModal(true)}
+          onClick={() => {
+            setModalError("");
+            setShowModal(true);
+          }}
           className="flex h-10 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-700 active:scale-[0.98]"
         >
           <Plus size={17} />
@@ -105,118 +188,90 @@ function DashboardPage({ onNavigate }) {
         </button>
       </section>
 
-      {/* Statistics */}
       <section className="mb-10">
         <div className="mb-5 space-y-1">
-          <h3 className="text-base font-semibold text-slate-800">
-            Testing Overview
-          </h3>
-
+          <h3 className="text-base font-semibold text-slate-800">Testing Overview</h3>
           <p className="text-sm text-slate-500">
-            Summary of your testing activity.
+            {loading ? "Syncing live metrics..." : "Real-time metrics across your workspace."}
           </p>
         </div>
 
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
-          {dynamicDashboardStats.map((stat) => (
+          {stats.map((stat) => (
             <StatCard key={stat.id} stat={stat} />
           ))}
         </div>
       </section>
 
-      {/* Recent Test Runs */}
       <section>
-        <RecentRuns runs={runs} onViewAll={() => onNavigate("Test Runs")} />
+        <RecentRuns runs={recentRunsFormatted} onViewAll={() => onNavigate("Test Runs")} />
       </section>
 
-      {/* Success Notification */}
       {successMessage && (
         <div className="fixed right-6 top-6 z-[60] flex items-center gap-3 rounded-xl border border-green-200 bg-white px-5 py-4 shadow-lg">
           <CheckCircle2 size={20} className="text-green-600" />
-
           <div>
-            <p className="text-sm font-semibold text-slate-900">
-              Test run created
-            </p>
-
+            <p className="text-sm font-semibold text-slate-900">Test run queued</p>
             <p className="mt-1 text-xs text-slate-500">{successMessage}</p>
           </div>
-
-          <button
-            onClick={() => setSuccessMessage("")}
-            className="ml-2 text-slate-400 hover:text-slate-700"
-          >
+          <button onClick={() => setSuccessMessage("")} className="ml-2 text-slate-400 hover:text-slate-700">
             <X size={16} />
           </button>
         </div>
       )}
 
-      {/* New Test Run Modal */}
       {showModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setShowModal(false);
-            }
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowModal(false);
           }}
         >
           <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            {/* Modal Header */}
             <div className="flex items-start justify-between border-b border-slate-200 px-7 py-6">
               <div>
                 <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
                   <Play size={19} />
                 </div>
-
-                <h2 className="text-xl font-semibold tracking-tight text-slate-900">
-                  Create Test Run
-                </h2>
-
+                <h2 className="text-xl font-semibold tracking-tight text-slate-900">Create Test Run</h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  Configure a security test for your application.
+                  Dispatch a live scan to the distributed worker queue.
                 </p>
               </div>
-
               <button
                 onClick={() => setShowModal(false)}
                 className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                aria-label="Close modal"
               >
                 <X size={20} />
               </button>
             </div>
 
-            {/* Form */}
             <form onSubmit={handleCreateRun}>
-              <div className="space-y-6 px-7 py-6">
-                {/* Project Selection */}
+              <div className="space-y-5 px-7 py-6">
+                {modalError && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                    {modalError}
+                  </div>
+                )}
+
                 <div>
-                  <label
-                    htmlFor="project"
-                    className="mb-2 block text-sm font-medium text-slate-700"
-                  >
+                  <label htmlFor="project" className="mb-2 block text-sm font-medium text-slate-700">
                     Select Project
                   </label>
-
                   <div className="relative">
                     <FolderKanban
                       size={17}
                       className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
                     />
-
                     <select
                       id="project"
                       required
-                      value={selectedProject}
-                      onChange={(event) =>
-                        setSelectedProject(event.target.value)
-                      }
+                      value={selectedProjectId}
+                      onChange={(e) => setSelectedProjectId(e.target.value)}
                       className="h-11 w-full appearance-none rounded-lg border border-slate-200 bg-white pl-10 pr-4 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                     >
                       <option value="">Choose a project</option>
-
-                      {activeProjects.map((project) => (
+                      {projects.map((project) => (
                         <option key={project.id} value={project.id}>
                           {project.name}
                         </option>
@@ -225,33 +280,40 @@ function DashboardPage({ onNavigate }) {
                   </div>
                 </div>
 
-                {/* Target URL */}
                 <div>
-                  <label className="mb-2 block text-sm font-medium text-slate-700">
-                    Target URL
+                  <label htmlFor="target" className="mb-2 block text-sm font-medium text-slate-700">
+                    Select Target URL
                   </label>
-
-                  <div className="flex h-11 items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3">
-                    <Globe size={17} className="shrink-0 text-slate-400" />
-
-                    <span className="truncate text-sm text-slate-600">
-                      {selectedProjectData
-                        ? selectedProjectData.target
-                        : "Select a project to view its target URL"}
-                    </span>
+                  <div className="relative">
+                    <Globe
+                      size={17}
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                    />
+                    <select
+                      id="target"
+                      required
+                      disabled={!selectedProjectId || projectTargets.length === 0}
+                      value={selectedTargetId}
+                      onChange={(e) => setSelectedTargetId(e.target.value)}
+                      className="h-11 w-full appearance-none rounded-lg border border-slate-200 bg-white pl-10 pr-4 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-50"
+                    >
+                      {projectTargets.length === 0 ? (
+                        <option value="">
+                          {selectedProjectId ? "No targets in this project (add one in Projects)" : "Select a project first"}
+                        </option>
+                      ) : (
+                        projectTargets.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.label ? `${t.label} — ${t.url}` : t.url}
+                          </option>
+                        ))
+                      )}
+                    </select>
                   </div>
-
-                  <p className="mt-2 text-xs text-slate-400">
-                    Target URL is taken from the selected project.
-                  </p>
                 </div>
 
-                {/* Adapter Selection */}
                 <div>
-                  <label className="mb-3 block text-sm font-medium text-slate-700">
-                    Testing Adapter
-                  </label>
-
+                  <label className="mb-3 block text-sm font-medium text-slate-700">Testing Adapter</label>
                   <div className="grid grid-cols-2 gap-4">
                     <button
                       type="button"
@@ -263,18 +325,10 @@ function DashboardPage({ onNavigate }) {
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-sm font-semibold text-slate-900">
-                          Playwright
-                        </span>
-
-                        {adapter === "PLAYWRIGHT" && (
-                          <CheckCircle2 size={17} className="text-indigo-600" />
-                        )}
+                        <span className="text-sm font-semibold text-slate-900">Playwright</span>
+                        {adapter === "PLAYWRIGHT" && <CheckCircle2 size={17} className="text-indigo-600" />}
                       </div>
-
-                      <p className="mt-2 text-xs leading-5 text-slate-500">
-                        Web application testing
-                      </p>
+                      <p className="mt-2 text-xs leading-5 text-slate-500">Web application security scan</p>
                     </button>
 
                     <button
@@ -287,53 +341,41 @@ function DashboardPage({ onNavigate }) {
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-sm font-semibold text-slate-900">
-                          Trivy
-                        </span>
-
-                        {adapter === "TRIVY" && (
-                          <CheckCircle2 size={17} className="text-indigo-600" />
-                        )}
+                        <span className="text-sm font-semibold text-slate-900">Trivy</span>
+                        {adapter === "TRIVY" && <CheckCircle2 size={17} className="text-indigo-600" />}
                       </div>
-
-                      <p className="mt-2 text-xs leading-5 text-slate-500">
-                        Vulnerability scanning
-                      </p>
+                      <p className="mt-2 text-xs leading-5 text-slate-500">Container vulnerability scan</p>
                     </button>
                   </div>
                 </div>
 
-                {/* Configuration Summary */}
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Configuration Summary
-                  </p>
-
-                  <div className="mt-3 flex items-center justify-between text-sm">
-                    <span className="text-slate-500">Project</span>
-
-                    <span className="font-medium text-slate-800">
-                      {selectedProjectData?.name || "Not selected"}
-                    </span>
+                {adapter === "TRIVY" && (
+                  <div>
+                    <label htmlFor="scanTarget" className="mb-2 block text-sm font-medium text-slate-700">
+                      Container Image (scanTarget)
+                    </label>
+                    <input
+                      id="scanTarget"
+                      type="text"
+                      required
+                      value={scanTarget}
+                      onChange={(e) => setScanTarget(e.target.value)}
+                      placeholder="e.g., alpine:3.15 or nginx:1.21"
+                      className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3.5 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                    />
+                    <p className="mt-1.5 text-xs text-slate-400">
+                      Trivy scans this container image and normalizes CVEs into Findings.
+                    </p>
                   </div>
+                )}
 
-                  <div className="mt-3 flex items-center justify-between text-sm">
-                    <span className="text-slate-500">Adapter</span>
-
-                    <span className="font-medium text-slate-800">
-                      {adapter}
-                    </span>
+                {selectedTargetObj && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
+                    Target URL: <span className="font-semibold text-slate-900">{selectedTargetObj.url}</span>
                   </div>
-
-                  <div className="mt-3 flex items-center justify-between text-sm">
-                    <span className="text-slate-500">Initial status</span>
-
-                    <span className="font-medium text-amber-600">Queued</span>
-                  </div>
-                </div>
+                )}
               </div>
 
-              {/* Footer */}
               <div className="flex items-center justify-end gap-3 border-t border-slate-200 bg-slate-50/70 px-7 py-5">
                 <button
                   type="button"
@@ -342,14 +384,13 @@ function DashboardPage({ onNavigate }) {
                 >
                   Cancel
                 </button>
-
                 <button
                   type="submit"
-                  disabled={!selectedProject}
+                  disabled={!selectedProjectId || !selectedTargetId || submitting}
                   className="flex h-10 items-center gap-2 rounded-lg bg-indigo-600 px-5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Play size={15} />
-                  Create Test Run
+                  {submitting ? "Dispatching..." : "Create Test Run"}
                 </button>
               </div>
             </form>

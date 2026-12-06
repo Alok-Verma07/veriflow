@@ -6,7 +6,8 @@ import { redisConnection } from './redis.js';
 const SWEEP_INTERVAL_MS = 15000;
 const STALE_THRESHOLD_MS = 30000;
 const MAX_ATTEMPTS = 3;
-export const QUEUE_NAME = 'veriflow-test-runs';
+import { QUEUE_NAME } from '@ao/shared';
+export { QUEUE_NAME };
 
 const recoveryQueue = new Queue(QUEUE_NAME, { connection: redisConnection });
 

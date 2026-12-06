@@ -31,7 +31,8 @@ export function authRoutes(config) {
     if (await User.exists({ email })) throw new HttpError(409, ErrorCode.CONFLICT, 'Email already registered');
 
     const passwordHash = await bcrypt.hash(req.body.password, BCRYPT_ROUNDS);
-    const user = await User.create({ email, passwordHash, role });
+    const name = typeof req.body.name === 'string' && req.body.name.trim() ? req.body.name.trim() : email.split('@')[0];
+    const user = await User.create({ name, email, passwordHash, role });
     res.status(201).json({ token: signToken(user, tokenOpts), user: user.toJSON() });
   });
 
