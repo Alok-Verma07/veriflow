@@ -10,40 +10,7 @@ import {
 } from './stateMachine.js';
 import { startHeartbeat } from './heartbeat.js';
 import { startCancellationWatcher } from './cancellation.js';
-
-/**
- * Temporary adapter resolver until Ayushman merges apps/backend/src/adapters/registry.js.
- * Once Ayushman merges, replace this with: import { getAdapter } from '../adapters/registry.js';
- */
-async function resolveAdapter(adapterType) {
-  try {
-    const registry = await import('../adapters/registry.js');
-    return registry.getAdapter(adapterType);
-  } catch {
-    return {
-      type: adapterType,
-      async execute({ targetUrl, signal }) {
-        await new Promise((resolve, reject) => {
-          const t = setTimeout(resolve, 1500);
-          signal.addEventListener('abort', () => {
-            clearTimeout(t);
-            reject(new Error('Aborted'));
-          });
-        });
-        return [
-          {
-            toolName: `${adapterType}_STUB`,
-            category: 'CONNECTIVITY',
-            severity: 'INFO',
-            title: `Target reachable: ${targetUrl}`,
-            evidence: 'Stub adapter executed successfully prior to Ayushman adapter integration.',
-            remediation: 'No action required.',
-          },
-        ];
-      },
-    };
-  }
-}
+import { getAdapter } from '../adapters/registry.js';
 
 export function createWorker(workerId, customExecutor = null) {
   const concurrency = Number(process.env.WORKER_CONCURRENCY || 2);
@@ -80,7 +47,7 @@ export function createWorker(workerId, customExecutor = null) {
             attemptCount,
           });
         } else {
-          const adapter = await resolveAdapter(adapterType);
+          const adapter = getAdapter(adapterType);
           findings = await adapter.execute({
             runId,
             targetUrl,
@@ -108,7 +75,8 @@ export function createWorker(workerId, customExecutor = null) {
           return;
         }
 
-        const isPermanent = err.isPermanent === true || err.name === 'PermanentError';
+        // Adapters' PermanentAdapterError sets isPermanent; shared permanentError() sets transient=false.
+        const isPermanent = err.isPermanent === true || err.name === 'PermanentError' || err.transient === false;
         const maxAttempts = job.opts.attempts || 3;
 
         if (isPermanent || attemptCount >= maxAttempts) {

@@ -1,12 +1,12 @@
 import { Queue } from 'bullmq';
 import { TestRun } from '../models/TestRun.model.js';
-import { RunStatus } from '../../../../packages/shared/src/constants.js';
+import { JOB_NAME, QUEUE_NAME, createJobPayload, defaultJobOptions } from '@ao/shared';
+import { ErrorCode, RunStatus } from '../../../../packages/shared/src/constants.js';
 import { redisConnection } from './redis.js';
 
 const SWEEP_INTERVAL_MS = 15000;
 const STALE_THRESHOLD_MS = 30000;
 const MAX_ATTEMPTS = 3;
-import { QUEUE_NAME } from '@ao/shared';
 export { QUEUE_NAME };
 
 const recoveryQueue = new Queue(QUEUE_NAME, { connection: redisConnection });
@@ -31,9 +31,9 @@ export async function sweepStaleRuns() {
         {
           $set: {
             status: RunStatus.FAILED,
-            errorMessage: `Worker crashed/stalled after ${MAX_ATTEMPTS} attempts.`,
+            error: { code: ErrorCode.PERMANENT_ERROR, message: `Worker crashed/stalled after ${MAX_ATTEMPTS} attempts.` },
             attemptToken: null,
-            completedAt: new Date(),
+            finishedAt: new Date(),
           },
         }
       );
@@ -50,27 +50,27 @@ export async function sweepStaleRuns() {
           attemptToken: null,
           workerId: null,
           heartbeatAt: null,
-          errorMessage: 'Recovered from stale/crashed worker',
+          error: { code: ErrorCode.TRANSIENT_ERROR, message: 'Recovered from stale/crashed worker' },
         },
       },
       { new: true }
     );
 
     if (recovered) {
-      await recoveryQueue.add(
-        'execute-test-run',
-        {
-          runId: recovered._id.toString(),
-          projectId: recovered.projectId,
-          targetUrl: recovered.targetUrl,
-          adapterType: recovered.adapterType,
-          config: recovered.config,
-        },
-        {
-          attempts: 3,
-          backoff: { type: 'exponential', delay: 2000 },
-        }
-      );
+      const payload = createJobPayload({
+        runId: recovered._id,
+        projectId: recovered.projectId,
+        targetUrl: recovered.targetUrl,
+        adapterType: recovered.adapterType,
+        config: recovered.config,
+      });
+      // Same job name and payload shape as the API producer. The jobId gets a suffix because
+      // the original job (jobId = runId) may still be kept in Redis, and BullMQ would
+      // silently drop a second job with the same id, leaving the run stuck in QUEUED.
+      await recoveryQueue.add(JOB_NAME, payload, {
+        ...defaultJobOptions(payload.runId),
+        jobId: `${payload.runId}-recovery-${recovered.attemptCount}`,
+      });
       console.log(
         `[StaleSweeper] Re-enqueued stale run ${recovered._id} (attempt ${recovered.attemptCount}/${MAX_ATTEMPTS}).`
       );
