@@ -1,6 +1,7 @@
-﻿import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { Queue } from 'bullmq';
 import mongoose from 'mongoose';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import { connectDB } from '../../src/models/db.js';
 import { TestRun } from '../../src/models/TestRun.model.js';
@@ -15,6 +16,7 @@ import { sweepStaleRuns, QUEUE_NAME } from '../../src/worker/staleSweeper.js';
 import { createWorker } from '../../src/worker/consumer.js';
 
 dotenv.config();
+const TEST_PROJECT_ID = new mongoose.Types.ObjectId();
 
 describe('Veriflow Distributed Worker Reliability Proof Suite', () => {
   let testQueue;
@@ -25,12 +27,12 @@ describe('Veriflow Distributed Worker Reliability Proof Suite', () => {
   });
 
   beforeEach(async () => {
-    await TestRun.deleteMany({ projectId: 'reliability-test-suite' });
+    await TestRun.deleteMany({ projectId: TEST_PROJECT_ID });
     await testQueue.drain(true);
   });
 
   afterAll(async () => {
-    await TestRun.deleteMany({ projectId: 'reliability-test-suite' });
+    await TestRun.deleteMany({ projectId: TEST_PROJECT_ID });
     await testQueue.close();
     await redisConnection.quit();
     await mongoose.disconnect();
@@ -38,7 +40,7 @@ describe('Veriflow Distributed Worker Reliability Proof Suite', () => {
 
   it('1. Transient Failure Retry: retries transient network error and succeeds on next attempt', async () => {
     const run = await TestRun.create({
-      projectId: 'reliability-test-suite',
+      projectId: TEST_PROJECT_ID, targetId: new mongoose.Types.ObjectId(), createdBy: new mongoose.Types.ObjectId(), idempotencyKey: crypto.randomUUID(),
       targetUrl: 'https://example.com',
       adapterType: AdapterType.PLAYWRIGHT,
     });
@@ -88,7 +90,7 @@ describe('Veriflow Distributed Worker Reliability Proof Suite', () => {
 
   it('2. Cooperative Mid-Run Cancellation: worker aborts execution when cancelRequested is set', async () => {
     const run = await TestRun.create({
-      projectId: 'reliability-test-suite',
+      projectId: TEST_PROJECT_ID, targetId: new mongoose.Types.ObjectId(), createdBy: new mongoose.Types.ObjectId(), idempotencyKey: crypto.randomUUID(),
       targetUrl: 'https://example.com',
       adapterType: AdapterType.PLAYWRIGHT,
     });
@@ -127,7 +129,7 @@ describe('Veriflow Distributed Worker Reliability Proof Suite', () => {
 
   it('3. Crash Recovery & Stale Worker Fencing: sweeper reclaims stalled job and rejects stale worker late write', async () => {
     const run = await TestRun.create({
-      projectId: 'reliability-test-suite',
+      projectId: TEST_PROJECT_ID, targetId: new mongoose.Types.ObjectId(), createdBy: new mongoose.Types.ObjectId(), idempotencyKey: crypto.randomUUID(),
       targetUrl: 'https://example.com',
       adapterType: AdapterType.TRIVY,
     });

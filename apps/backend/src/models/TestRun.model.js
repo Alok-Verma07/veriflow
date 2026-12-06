@@ -33,6 +33,7 @@ const testRunSchema = new mongoose.Schema(
     // except to initialise them.
     attemptToken: { type: String, default: null },
     attemptCount: { type: Number, default: 0 },
+    workerId: { type: String, default: null },
     heartbeatAt: { type: Date, default: null },
 
     findings: { type: [findingSchema], default: [] },

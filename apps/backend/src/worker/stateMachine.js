@@ -64,7 +64,7 @@ export async function completeRun(runId, attemptToken, findings) {
         status: RunStatus.SUCCEEDED,
         findings,
         attemptToken: null,
-        completedAt: new Date(),
+        finishedAt: new Date(),
       },
     },
     { new: true }
@@ -85,9 +85,9 @@ export async function failRun(runId, attemptToken, errorMessage) {
     {
       $set: {
         status: RunStatus.FAILED,
-        errorMessage,
+        error: errorMessage ? { code: 'WORKER_ERROR', message: String(errorMessage) } : null,
         attemptToken: null,
-        completedAt: new Date(),
+        finishedAt: new Date(),
       },
     },
     { new: true }
@@ -108,7 +108,7 @@ export async function requeueForRetry(runId, attemptToken, errorMessage) {
     {
       $set: {
         status: RunStatus.QUEUED,
-        errorMessage,
+        error: errorMessage ? { code: 'WORKER_ERROR', message: String(errorMessage) } : null,
         attemptToken: null,
         workerId: null,
         heartbeatAt: null,
@@ -133,7 +133,7 @@ export async function cancelRun(runId, attemptToken) {
       $set: {
         status: RunStatus.CANCELLED,
         attemptToken: null,
-        completedAt: new Date(),
+        finishedAt: new Date(),
       },
     },
     { new: true }

@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "@ao/backend",
   "version": "1.0.0",
   "private": true,
@@ -12,7 +12,8 @@
     "test:api": "vitest run tests/api"
   },
   "dependencies": {
-    "@ao/shared": "*",
+    "@ao/shared": "file:../../packages/shared",
+    "assurance-orchestrator": "file:../..",
     "bcryptjs": "^3.0.3",
     "bullmq": "^6.7.12",
     "cors": "^2.8.6",
