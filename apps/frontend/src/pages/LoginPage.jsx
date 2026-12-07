@@ -121,7 +121,7 @@ function LoginPage({ onLogin }) {
                 Application security testing, organized in one place.
               </h2>
               <p className="mt-5 max-w-sm text-sm leading-7 text-slate-400">
-                Manage projects, dispatch distributed Playwright & Trivy runs, and review security findings in real time.
+                Manage projects, dispatch distributed Playwright, Trivy, Semgrep, ZAP and k6 runs, and review security findings in real time.
               </p>
             </div>
           </div>

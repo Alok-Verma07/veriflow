@@ -1,6 +1,6 @@
 // FROZEN CONTRACT (Day 1) — owners: Parth (frontend) & Shrish (API).
 // Plain JS shapes (JSDoc) plus small validators/builders used on both sides.
-import { AdapterType, ErrorCode, Role, RunStatus } from './constants.js';
+import { AdapterLimits, AdapterType, ErrorCode, Role, RunStatus } from './constants.js';
 
 /**
  * @typedef {Object} ApiError
@@ -55,7 +55,7 @@ import { AdapterType, ErrorCode, Role, RunStatus } from './constants.js';
  * @property {string} projectId
  * @property {string} targetId
  * @property {string} targetUrl
- * @property {'PLAYWRIGHT'|'TRIVY'} adapterType
+ * @property {'PLAYWRIGHT'|'TRIVY'|'SEMGREP'|'ZAP'|'K6'} adapterType
  * @property {Object} config
  * @property {'QUEUED'|'RUNNING'|'SUCCEEDED'|'FAILED'|'CANCELLED'} status
  * @property {boolean} cancelRequested
@@ -108,6 +108,54 @@ export function validateAddTargetRequest(body = {}) {
   return errors;
 }
 
+const SEMGREP_RULESET_RE = /^p\/[a-z0-9][a-z0-9-]{0,63}$/;
+const GIT_REF_RE = /^[A-Za-z0-9._\/-]{1,200}$/;
+
+const isIntInRange = (v, { min, max }) => Number.isInteger(v) && v >= min && v <= max;
+
+/**
+ * Tool-specific config checks. Returns [{ field, message }]; empty = valid.
+ *
+ * SEMGREP: { repoUrl: 'https://…' (required), ruleset?: 'p/<name>', ref?: branch/tag }
+ * ZAP:     { spiderMinutes?: 1-10 }
+ * K6:      { vus?: 1-50, durationSeconds?: 5-120, p95Ms?: 50-60000 }
+ * PLAYWRIGHT / TRIVY: unchanged (Trivy's scanTarget is checked by the worker).
+ */
+export function validateAdapterConfig(adapterType, config = {}) {
+  const errors = [];
+  const err = (field, message) => errors.push({ field: `config.${field}`, message });
+
+  if (adapterType === AdapterType.SEMGREP) {
+    let url = null;
+    try { url = new URL(String(config.repoUrl ?? '')); } catch { /* handled below */ }
+    if (!url || url.protocol !== 'https:') err('repoUrl', 'repoUrl must be an https git repository URL');
+    if (config.ruleset !== undefined && !SEMGREP_RULESET_RE.test(String(config.ruleset))) {
+      err('ruleset', 'ruleset must be a Semgrep registry pack such as p/default or p/owasp-top-ten');
+    }
+    if (config.ref !== undefined && (!GIT_REF_RE.test(String(config.ref)) || String(config.ref).startsWith('-'))) {
+      err('ref', 'ref must be a branch or tag name');
+    }
+  }
+
+  if (adapterType === AdapterType.ZAP) {
+    const lim = AdapterLimits.ZAP.spiderMinutes;
+    if (config.spiderMinutes !== undefined && !isIntInRange(config.spiderMinutes, lim)) {
+      err('spiderMinutes', `spiderMinutes must be an integer from ${lim.min} to ${lim.max}`);
+    }
+  }
+
+  if (adapterType === AdapterType.K6) {
+    for (const key of ['vus', 'durationSeconds', 'p95Ms']) {
+      const lim = AdapterLimits.K6[key];
+      if (config[key] !== undefined && !isIntInRange(config[key], lim)) {
+        err(key, `${key} must be an integer from ${lim.min} to ${lim.max}`);
+      }
+    }
+  }
+
+  return errors;
+}
+
 /**
  * POST /api/runs body:
  * { projectId, targetId, adapterType, config?, idempotencyKey }
@@ -117,7 +165,9 @@ export function validateCreateRunRequest(body = {}) {
   if (!isNonEmptyString(body.projectId)) errors.push({ field: 'projectId', message: 'projectId is required' });
   if (!isNonEmptyString(body.targetId)) errors.push({ field: 'targetId', message: 'targetId is required' });
   if (!Object.values(AdapterType).includes(body.adapterType)) errors.push({ field: 'adapterType', message: `adapterType must be one of ${Object.values(AdapterType).join(', ')}` });
-  if (body.config !== undefined && (typeof body.config !== 'object' || body.config === null || Array.isArray(body.config))) errors.push({ field: 'config', message: 'config must be an object' });
+  const configIsObject = body.config !== undefined && typeof body.config === 'object' && body.config !== null && !Array.isArray(body.config);
+  if (body.config !== undefined && !configIsObject) errors.push({ field: 'config', message: 'config must be an object' });
+  else errors.push(...validateAdapterConfig(body.adapterType, body.config ?? {}));
   if (!isNonEmptyString(body.idempotencyKey) || !UUID_RE.test(body.idempotencyKey)) errors.push({ field: 'idempotencyKey', message: 'idempotencyKey must be a UUID' });
   return errors;
 }

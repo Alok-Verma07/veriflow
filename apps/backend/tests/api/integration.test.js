@@ -95,6 +95,24 @@ describe.skipIf(!mongo)('API integration (MongoDB)', () => {
     expect(await TestRun.countDocuments()).toBe(1);
   });
 
+  it('Semgrep runs SSRF-check the repository URL', async () => {
+    const ids = await setupTarget();
+    const blocked = await request(app).post('/api/runs').set(tester)
+      .send({ ...ids, adapterType: AdapterType.SEMGREP, config: { repoUrl: 'https://127.0.0.1/repo.git' }, idempotencyKey: randomUUID() });
+    expect(blocked.status).toBe(400);
+    expect(blocked.body.error.code).toBe(ErrorCode.SSRF_BLOCKED);
+
+    const missing = await request(app).post('/api/runs').set(tester)
+      .send({ ...ids, adapterType: AdapterType.SEMGREP, idempotencyKey: randomUUID() });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error.code).toBe(ErrorCode.VALIDATION_ERROR);
+
+    const ok = await request(app).post('/api/runs').set(tester)
+      .send({ ...ids, adapterType: AdapterType.SEMGREP, config: { repoUrl: 'https://github.com/org/repo' }, idempotencyKey: randomUUID() });
+    expect(ok.status).toBe(201);
+    expect(producer.jobs.get(ok.body.run.id)).toMatchObject({ adapterType: 'SEMGREP', config: { repoUrl: 'https://github.com/org/repo' } });
+  });
+
   it('reusing a key for a different run → 409', async () => {
     const ids = await setupTarget();
     const key = randomUUID();

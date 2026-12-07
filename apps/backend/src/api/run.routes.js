@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { ErrorCode, Role, RunStatus, TERMINAL_STATUSES, validateCreateRunRequest } from '@ao/shared';
+import { AdapterType, ErrorCode, Role, RunStatus, TERMINAL_STATUSES, validateCreateRunRequest } from '@ao/shared';
 import { Project, Target, TestRun } from '../models/index.js';
 import { requireAuth, requireRole } from '../middleware/auth.middleware.js';
 import { validateBody, validateObjectIdParams } from '../middleware/validate.middleware.js';
@@ -63,6 +63,11 @@ export function runRoutes(config, { producer }) {
 
     // Re-check at execution time: DNS may have changed since the target was saved.
     const { url } = await assertSafeUrl(target.url);
+
+    // Semgrep clones a repository from the worker, so its URL gets the same SSRF check.
+    if (adapterType === AdapterType.SEMGREP) {
+      runConfig.repoUrl = (await assertSafeUrl(runConfig.repoUrl)).url;
+    }
 
     let run;
     try {

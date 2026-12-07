@@ -222,6 +222,9 @@ function TestRunsPage() {
               <option value="All">All Adapters</option>
               <option value="PLAYWRIGHT">Playwright</option>
               <option value="TRIVY">Trivy</option>
+              <option value="SEMGREP">Semgrep</option>
+              <option value="ZAP">OWASP ZAP</option>
+              <option value="K6">k6</option>
             </select>
           </div>
         </div>
