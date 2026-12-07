@@ -11,7 +11,7 @@ export const JOB_NAME = 'execute-run';
  * @property {string} runId       TestRun _id (also used as BullMQ jobId)
  * @property {string} projectId
  * @property {string} targetUrl   Already SSRF-checked by the API
- * @property {'PLAYWRIGHT'|'TRIVY'} adapterType
+ * @property {'PLAYWRIGHT'|'TRIVY'|'SEMGREP'|'ZAP'|'K6'} adapterType
  * @property {Object} config
  * @property {number} version     Payload schema version
  */

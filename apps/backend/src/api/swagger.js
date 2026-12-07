@@ -94,7 +94,12 @@ export const openApiSpec = {
           projectId: { type: 'string' },
           targetId: { type: 'string' },
           adapterType: { type: 'string', enum: Object.values(AdapterType) },
-          config: { type: 'object' },
+          config: {
+            type: 'object',
+            description: 'Tool options. TRIVY: { scanTarget: image }. SEMGREP: { repoUrl: https git URL (required), ruleset?: "p/default", ref?: branch }. '
+              + 'ZAP: { spiderMinutes?: 1-10 }. K6: { vus?: 1-50, durationSeconds?: 5-120, p95Ms?: 50-60000 }. PLAYWRIGHT: {}.',
+            example: { repoUrl: 'https://github.com/OWASP/NodeGoat', ruleset: 'p/default' },
+          },
           idempotencyKey: { type: 'string', format: 'uuid', description: 'Client-generated per submission; retries reuse it' },
         },
       },

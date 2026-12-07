@@ -11,8 +11,8 @@ import { AdapterType, Severity } from './constants.js';
 
 /**
  * @typedef {Object} NormalizedFinding
- * @property {string} toolName      e.g. 'playwright', 'trivy', 'semgrep'
- * @property {string} category      e.g. 'http-error', 'js-error', 'broken-link', 'vulnerability'
+ * @property {string} toolName      e.g. 'playwright', 'trivy', 'semgrep', 'zap', 'k6'
+ * @property {string} category      e.g. 'http-error', 'js-error', 'broken-link', 'vulnerability', 'code-issue', 'web-alert', 'performance'
  * @property {'CRITICAL'|'HIGH'|'MEDIUM'|'LOW'|'INFO'} severity
  * @property {string} title
  * @property {string} evidence

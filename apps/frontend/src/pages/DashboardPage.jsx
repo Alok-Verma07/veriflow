@@ -12,6 +12,19 @@ import StatCard from "../components/StatCard";
 import RecentRuns from "../components/RecentRuns";
 import { api } from "../lib/api";
 
+const ADAPTERS = [
+  { type: "PLAYWRIGHT", name: "Playwright", description: "Browser checks: broken links, JS and HTTP errors" },
+  { type: "TRIVY", name: "Trivy", description: "Container image vulnerability scan" },
+  { type: "SEMGREP", name: "Semgrep", description: "Static code analysis of a git repository" },
+  { type: "ZAP", name: "OWASP ZAP", description: "Passive web security scan of the target" },
+  { type: "K6", name: "k6", description: "Load test: latency and error rate" },
+];
+
+function toInt(value) {
+  const n = Number.parseInt(value, 10);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function DashboardPage({ onNavigate }) {
   const [projects, setProjects] = useState([]);
   const [projectTargets, setProjectTargets] = useState([]);
@@ -23,6 +36,12 @@ function DashboardPage({ onNavigate }) {
   const [selectedTargetId, setSelectedTargetId] = useState("");
   const [adapter, setAdapter] = useState("PLAYWRIGHT");
   const [scanTarget, setScanTarget] = useState("alpine:3.15");
+  const [repoUrl, setRepoUrl] = useState("");
+  const [ruleset, setRuleset] = useState("p/default");
+  const [spiderMinutes, setSpiderMinutes] = useState("2");
+  const [vus, setVus] = useState("5");
+  const [durationSeconds, setDurationSeconds] = useState("30");
+  const [p95Ms, setP95Ms] = useState("1000");
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -93,7 +112,7 @@ function DashboardPage({ onNavigate }) {
       type: "runs",
       title: "Total Test Runs",
       value: runs.length,
-      description: "Playwright & Trivy executions",
+      description: "Runs across all testing tools",
       change: activeCount > 0 ? `${activeCount} currently running` : "All workers idle",
     },
     {
@@ -135,6 +154,21 @@ function DashboardPage({ onNavigate }) {
             : "Queued",
   }));
 
+  function buildConfig() {
+    switch (adapter) {
+      case "TRIVY":
+        return { scanTarget: scanTarget.trim() };
+      case "SEMGREP":
+        return { repoUrl: repoUrl.trim(), ruleset: ruleset.trim() || "p/default" };
+      case "ZAP":
+        return { spiderMinutes: toInt(spiderMinutes) };
+      case "K6":
+        return { vus: toInt(vus), durationSeconds: toInt(durationSeconds), p95Ms: toInt(p95Ms) };
+      default:
+        return {};
+    }
+  }
+
   async function handleCreateRun(event) {
     event.preventDefault();
     if (!selectedProjectId || !selectedTargetId) return;
@@ -146,7 +180,7 @@ function DashboardPage({ onNavigate }) {
         projectId: selectedProjectId,
         targetId: selectedTargetId,
         adapterType: adapter,
-        config: adapter === "TRIVY" ? { scanTarget: scanTarget.trim() } : {},
+        config: buildConfig(),
       });
 
       setShowModal(false);
@@ -314,38 +348,25 @@ function DashboardPage({ onNavigate }) {
 
                 <div>
                   <label className="mb-3 block text-sm font-medium text-slate-700">Testing Adapter</label>
-                  <div className="grid grid-cols-2 gap-4">
-                    <button
-                      type="button"
-                      onClick={() => setAdapter("PLAYWRIGHT")}
-                      className={`rounded-xl border p-4 text-left transition ${
-                        adapter === "PLAYWRIGHT"
-                          ? "border-indigo-500 bg-indigo-50/50 ring-2 ring-indigo-100"
-                          : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-semibold text-slate-900">Playwright</span>
-                        {adapter === "PLAYWRIGHT" && <CheckCircle2 size={17} className="text-indigo-600" />}
-                      </div>
-                      <p className="mt-2 text-xs leading-5 text-slate-500">Web application security scan</p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setAdapter("TRIVY")}
-                      className={`rounded-xl border p-4 text-left transition ${
-                        adapter === "TRIVY"
-                          ? "border-indigo-500 bg-indigo-50/50 ring-2 ring-indigo-100"
-                          : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-semibold text-slate-900">Trivy</span>
-                        {adapter === "TRIVY" && <CheckCircle2 size={17} className="text-indigo-600" />}
-                      </div>
-                      <p className="mt-2 text-xs leading-5 text-slate-500">Container vulnerability scan</p>
-                    </button>
+                  <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+                    {ADAPTERS.map((a) => (
+                      <button
+                        key={a.type}
+                        type="button"
+                        onClick={() => setAdapter(a.type)}
+                        className={`rounded-xl border p-4 text-left transition ${
+                          adapter === a.type
+                            ? "border-indigo-500 bg-indigo-50/50 ring-2 ring-indigo-100"
+                            : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-semibold text-slate-900">{a.name}</span>
+                          {adapter === a.type && <CheckCircle2 size={17} className="text-indigo-600" />}
+                        </div>
+                        <p className="mt-2 text-xs leading-5 text-slate-500">{a.description}</p>
+                      </button>
+                    ))}
                   </div>
                 </div>
 
@@ -365,6 +386,82 @@ function DashboardPage({ onNavigate }) {
                     />
                     <p className="mt-1.5 text-xs text-slate-400">
                       Trivy scans this container image and normalizes CVEs into Findings.
+                    </p>
+                  </div>
+                )}
+
+                {adapter === "SEMGREP" && (
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="sm:col-span-2">
+                      <label htmlFor="repoUrl" className="mb-2 block text-sm font-medium text-slate-700">
+                        Git Repository URL
+                      </label>
+                      <input
+                        id="repoUrl"
+                        type="url"
+                        required
+                        pattern="https://.*"
+                        value={repoUrl}
+                        onChange={(e) => setRepoUrl(e.target.value)}
+                        placeholder="https://github.com/org/repo"
+                        className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3.5 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="ruleset" className="mb-2 block text-sm font-medium text-slate-700">
+                        Ruleset
+                      </label>
+                      <input
+                        id="ruleset"
+                        type="text"
+                        value={ruleset}
+                        onChange={(e) => setRuleset(e.target.value)}
+                        placeholder="p/default"
+                        className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3.5 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                      />
+                    </div>
+                    <p className="text-xs text-slate-400 sm:col-span-3">
+                      Semgrep clones this public repository and scans its source code with the chosen registry ruleset.
+                    </p>
+                  </div>
+                )}
+
+                {adapter === "ZAP" && (
+                  <div>
+                    <label htmlFor="spiderMinutes" className="mb-2 block text-sm font-medium text-slate-700">
+                      Crawl time (minutes)
+                    </label>
+                    <input
+                      id="spiderMinutes"
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={spiderMinutes}
+                      onChange={(e) => setSpiderMinutes(e.target.value)}
+                      className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3.5 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                    />
+                    <p className="mt-1.5 text-xs text-slate-400">
+                      ZAP crawls the target URL and reports passive security alerts. It does not run active attacks.
+                    </p>
+                  </div>
+                )}
+
+                {adapter === "K6" && (
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <div>
+                      <label htmlFor="vus" className="mb-2 block text-sm font-medium text-slate-700">Virtual users</label>
+                      <input id="vus" type="number" min={1} max={50} value={vus} onChange={(e) => setVus(e.target.value)} className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3.5 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
+                    </div>
+                    <div>
+                      <label htmlFor="durationSeconds" className="mb-2 block text-sm font-medium text-slate-700">Duration (s)</label>
+                      <input id="durationSeconds" type="number" min={5} max={120} value={durationSeconds} onChange={(e) => setDurationSeconds(e.target.value)} className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3.5 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
+                    </div>
+                    <div>
+                      <label htmlFor="p95Ms" className="mb-2 block text-sm font-medium text-slate-700">p95 budget (ms)</label>
+                      <input id="p95Ms" type="number" min={50} max={60000} value={p95Ms} onChange={(e) => setP95Ms(e.target.value)} className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3.5 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
+                    </div>
+                    <p className="text-xs text-slate-400 sm:col-span-3">
+                      k6 sends GET requests to the target URL and flags slow p95 response times or failed requests. Only load-test sites you own.
                     </p>
                   </div>
                 )}

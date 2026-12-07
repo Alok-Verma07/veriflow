@@ -1,0 +1,29 @@
+[
+  {
+    "pluginId": "10038", "alert": "Content Security Policy (CSP) Header Not Set", "name": "Content Security Policy (CSP) Header Not Set",
+    "risk": "Medium", "confidence": "High", "url": "https://example.com/", "param": "", "evidence": "",
+    "cweid": "693", "description": "<p>Content Security Policy (CSP) is an added layer of security that helps to detect and mitigate certain types of attacks.</p>",
+    "solution": "<p>Ensure that your web server is configured to set the Content-Security-Policy header.</p>"
+  },
+  {
+    "pluginId": "10038", "alert": "Content Security Policy (CSP) Header Not Set", "name": "Content Security Policy (CSP) Header Not Set",
+    "risk": "Medium", "confidence": "High", "url": "https://example.com/about", "param": "", "evidence": "",
+    "cweid": "693", "description": "<p>Content Security Policy (CSP) is an added layer of security.</p>",
+    "solution": "<p>Ensure that your web server is configured to set the Content-Security-Policy header.</p>"
+  },
+  {
+    "pluginId": "10010", "alert": "Cookie No HttpOnly Flag", "name": "Cookie No HttpOnly Flag",
+    "risk": "Low", "confidence": "Medium", "url": "https://example.com/login", "param": "session", "evidence": "Set-Cookie: session",
+    "cweid": "1004", "description": "A cookie has been set without the HttpOnly flag.", "solution": "Ensure that the HttpOnly flag is set for all cookies."
+  },
+  {
+    "pluginId": "10027", "alert": "Information Disclosure - Suspicious Comments", "name": "Information Disclosure - Suspicious Comments",
+    "risk": "Informational", "confidence": "Low", "url": "https://example.com/app.js", "param": "", "evidence": "TODO",
+    "cweid": "200", "description": "The response appears to contain suspicious comments.", "solution": "Remove all comments that return information that may help an attacker."
+  },
+  {
+    "pluginId": "40012", "alert": "Cross Site Scripting (Reflected)", "name": "Cross Site Scripting (Reflected)",
+    "risk": "High", "confidence": "False Positive", "url": "https://example.com/search?q=x", "param": "q", "evidence": "<script>",
+    "cweid": "79", "description": "XSS", "solution": "Encode output."
+  }
+]

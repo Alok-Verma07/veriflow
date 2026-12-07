@@ -18,6 +18,23 @@ export const TERMINAL_STATUSES = Object.freeze([
 export const AdapterType = Object.freeze({
   PLAYWRIGHT: 'PLAYWRIGHT',
   TRIVY: 'TRIVY',
+  SEMGREP: 'SEMGREP',
+  ZAP: 'ZAP',
+  K6: 'K6',
+});
+
+/**
+ * Per-adapter run config limits. Shared so the API rejects bad input before
+ * it reaches the queue and the worker applies the same defaults.
+ */
+export const AdapterLimits = Object.freeze({
+  SEMGREP: Object.freeze({ defaultRuleset: 'p/default', timeoutSeconds: 300 }),
+  ZAP: Object.freeze({ spiderMinutes: { min: 1, max: 10, default: 2 } }),
+  K6: Object.freeze({
+    vus: { min: 1, max: 50, default: 5 },
+    durationSeconds: { min: 5, max: 120, default: 30 },
+    p95Ms: { min: 50, max: 60000, default: 1000 },
+  }),
 });
 
 export const Severity = Object.freeze({
